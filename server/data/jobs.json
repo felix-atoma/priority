@@ -1,0 +1,68 @@
+[
+  {
+    "id": "role-001",
+    "title": "Registered Nurse",
+    "company": "Example employer",
+    "location": "Dubai, UAE",
+    "category": "Healthcare",
+    "type": "Full-time",
+    "description": "Support patients in a modern clinical setting. Relevant qualifications and experience required.",
+    "featured": true,
+    "sample": true
+  },
+  {
+    "id": "role-002",
+    "title": "Hotel Front Desk Associate",
+    "company": "Example employer",
+    "location": "Abu Dhabi, UAE",
+    "category": "Hospitality",
+    "type": "Full-time",
+    "description": "Welcome guests and help create a smooth, memorable stay.",
+    "featured": true,
+    "sample": true
+  },
+  {
+    "id": "role-003",
+    "title": "Electrician",
+    "company": "Example employer",
+    "location": "Dubai, UAE",
+    "category": "Engineering",
+    "type": "Full-time",
+    "description": "Join a facilities team responsible for safe installation and maintenance.",
+    "featured": false,
+    "sample": true
+  },
+  {
+    "id": "role-004",
+    "title": "Warehouse Assistant",
+    "company": "Example employer",
+    "location": "Sharjah, UAE",
+    "category": "Logistics",
+    "type": "Full-time",
+    "description": "Help keep daily inventory and fulfilment operations running reliably.",
+    "featured": false,
+    "sample": true
+  },
+  {
+    "id": "role-005",
+    "title": "Restaurant Supervisor",
+    "company": "Example employer",
+    "location": "Dubai, UAE",
+    "category": "Hospitality",
+    "type": "Full-time",
+    "description": "Lead service shifts and support a welcoming guest experience.",
+    "featured": true,
+    "sample": true
+  },
+  {
+    "id": "role-006",
+    "title": "Heavy Vehicle Driver",
+    "company": "Example employer",
+    "location": "Abu Dhabi, UAE",
+    "category": "Logistics",
+    "type": "Full-time",
+    "description": "Deliver goods safely and on schedule. A valid UAE licence is required.",
+    "featured": false,
+    "sample": true
+  }
+]

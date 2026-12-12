@@ -1,0 +1,195 @@
+import { createServer } from 'node:http'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { timingSafeEqual, randomUUID } from 'node:crypto'
+import { dirname, extname, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { createSchema, createYoga } from 'graphql-yoga'
+
+type Job = { id: string; title: string; company: string; location: string; category: string; type: string; description: string; featured: boolean; sample: boolean }
+type Enquiry = { id: string; name: string; email: string; interest: string; message: string; createdAt: string; status: 'NEW' | 'CONTACTED' | 'CLOSED'; phone: string; resumeFile?: string }
+type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string }
+
+const here = dirname(fileURLToPath(import.meta.url))
+const dataPath = resolve(here, '../data/enquiries.json')
+const jobsPath = resolve(here, '../data/jobs.json')
+const settingsPath = resolve(here, '../data/site.json')
+let writeQueue = Promise.resolve()
+
+function requireAdmin(request: Request) {
+  const expected = process.env.ADMIN_API_KEY ?? ''
+  const supplied = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+  if (!expected || !supplied) throw new Error('Admin access is not configured or your session has expired.')
+  const expectedBuffer = Buffer.from(expected)
+  const suppliedBuffer = Buffer.from(supplied)
+  if (expectedBuffer.length !== suppliedBuffer.length || !timingSafeEqual(expectedBuffer, suppliedBuffer)) throw new Error('Admin authentication failed.')
+}
+
+async function readEnquiries(): Promise<Enquiry[]> {
+  try { return JSON.parse(await readFile(dataPath, 'utf8')) as Enquiry[] }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+    throw error
+  }
+}
+
+async function readJobs(): Promise<Job[]> {
+  return JSON.parse(await readFile(jobsPath, 'utf8')) as Job[]
+}
+
+async function readSettings(): Promise<SiteSettings> {
+  return JSON.parse(await readFile(settingsPath, 'utf8')) as SiteSettings
+}
+
+async function saveEnquiry(enquiry: Enquiry) {
+  const task = writeQueue.then(async () => {
+    const all = await readEnquiries()
+    all.push(enquiry)
+    await mkdir(dirname(dataPath), { recursive: true })
+    await writeFile(dataPath, `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+  })
+  writeQueue = task.catch(() => undefined)
+  await task
+}
+
+const typeDefs = /* GraphQL */ `
+  type Job { id: ID!, title: String!, company: String!, location: String!, category: String!, type: String!, description: String!, featured: Boolean!, sample: Boolean! }
+  type Enquiry { id: ID!, name: String!, email: String!, phone: String!, interest: String!, message: String!, createdAt: String!, status: String!, resumeFile: String }
+  type SiteSettings { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String! }
+  input EnquiryInput { name: String!, email: String!, phone: String, interest: String!, message: String! }
+  input CandidateInput { name: String!, email: String!, phone: String!, preferredRole: String!, message: String, resumeName: String!, resumeBase64: String! }
+  type ResumeDownload { filename: String!, base64: String! }
+  input JobInput { title: String!, company: String!, location: String!, category: String!, type: String!, description: String!, featured: Boolean! }
+  input SiteSettingsInput { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String! }
+  type Query { jobs(search: String, location: String, category: String): [Job!]!, jobCategories: [String!]!, siteSettings: SiteSettings!, adminEnquiries: [Enquiry!]!, adminResume(id: ID!): ResumeDownload! }
+  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
+`
+
+const schema = createSchema({
+  typeDefs,
+  resolvers: {
+    Query: {
+      jobs: async (_: unknown, args: { search?: string; location?: string; category?: string }) => {
+        const search = args.search?.trim().toLowerCase()
+        const location = args.location?.trim().toLowerCase()
+        const category = args.category?.trim().toLowerCase()
+        return (await readJobs()).filter(job =>
+          (!search || `${job.title} ${job.company} ${job.description} ${job.category}`.toLowerCase().includes(search)) &&
+          (!location || job.location.toLowerCase().includes(location)) &&
+          (!category || job.category.toLowerCase() === category),
+        )
+      },
+      jobCategories: async () => [...new Set((await readJobs()).map(job => job.category))].sort(),
+      siteSettings: () => readSettings(),
+      adminEnquiries: async (_: unknown, __: unknown, context: { request: Request }) => { requireAdmin(context.request); return (await readEnquiries()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) },
+      adminResume: async (_: unknown, { id }: { id: string }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        const enquiry = (await readEnquiries()).find(item => item.id === id)
+        if (!enquiry?.resumeFile) throw new Error('No resume is attached to this enquiry.')
+        const resumePath = resolve(here, '../data/cvs', enquiry.resumeFile)
+        return { filename: enquiry.resumeFile, base64: (await readFile(resumePath)).toString('base64') }
+      },
+    },
+    Mutation: {
+      submitEnquiry: async (_: unknown, { input }: { input: EnquiryInput }) => {
+        const name = input.name.trim()
+        const email = input.email.trim().toLowerCase()
+        const interest = input.interest.trim()
+        const message = input.message.trim()
+        if (name.length < 2 || name.length > 100) throw new Error('Please enter a name between 2 and 100 characters.')
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Please enter a valid email address.')
+        if (!['Hiring talent', 'Finding a job', 'Travel and other services'].includes(interest)) throw new Error('Choose one of the enquiry options.')
+        if (message.length > 3000) throw new Error('Your message must be 3,000 characters or fewer.')
+        const enquiry: Enquiry = { id: randomUUID(), name, email, phone: input.phone?.trim() ?? '', interest, message, createdAt: new Date().toISOString(), status: 'NEW' }
+        await saveEnquiry(enquiry)
+        return enquiry
+      },
+      submitCandidate: async (_: unknown, { input }: { input: CandidateInput }) => {
+        const name = input.name.trim()
+        const email = input.email.trim().toLowerCase()
+        const phone = input.phone.trim()
+        const role = input.preferredRole.trim()
+        const extension = extname(input.resumeName).toLowerCase()
+        if (name.length < 2 || name.length > 100) throw new Error('Please enter your full name.')
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Please enter a valid email address.')
+        if (phone.length < 7 || phone.length > 30) throw new Error('Please enter a valid phone number with country code.')
+        if (!role || role.length > 120) throw new Error('Please enter your preferred role or field.')
+        if (!['.pdf', '.doc', '.docx'].includes(extension)) throw new Error('Upload your CV as a PDF, DOC or DOCX file.')
+        const resume = Buffer.from(input.resumeBase64, 'base64')
+        if (!resume.length || resume.length > 5 * 1024 * 1024) throw new Error('Your CV must be under 5 MB.')
+        const signatures = extension === '.pdf' ? resume.subarray(0, 4).toString() === '%PDF' : extension === '.doc' ? resume.subarray(0, 4).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0])) : resume.subarray(0, 2).toString() === 'PK'
+        if (!signatures) throw new Error('The file contents do not match the selected CV format.')
+        const id = randomUUID()
+        const resumeFile = `${id}${extension}`
+        const cvPath = resolve(here, '../data/cvs', resumeFile)
+        await mkdir(dirname(cvPath), { recursive: true })
+        await writeFile(cvPath, resume)
+        const enquiry: Enquiry = { id, name, email, phone, interest: 'Finding a job', message: `Preferred role: ${role}\n${input.message?.trim() ?? ''}`, createdAt: new Date().toISOString(), status: 'NEW', resumeFile }
+        await saveEnquiry(enquiry)
+        return enquiry
+      },
+      adminLogin: (_: unknown, { key }: { key: string }) => {
+        const expected = process.env.ADMIN_API_KEY ?? ''
+        const supplied = Buffer.from(key)
+        const stored = Buffer.from(expected)
+        return Boolean(expected && supplied.length === stored.length && timingSafeEqual(supplied, stored))
+      },
+      adminSaveJob: async (_: unknown, { id, input }: { id?: string; input: Omit<Job, 'id' | 'sample'> }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        const all = await readJobs()
+        const job: Job = { ...input, id: id ?? crypto.randomUUID(), sample: false }
+        const next = id ? all.map(existing => existing.id === id ? job : existing) : [...all, job]
+        if (id && !all.some(existing => existing.id === id)) throw new Error('That vacancy no longer exists.')
+        await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+        return job
+      },
+      adminDeleteJob: async (_: unknown, { id }: { id: string }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        const all = await readJobs()
+        const next = all.filter(job => job.id !== id)
+        if (next.length === all.length) return false
+        await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+        return true
+      },
+      adminUpdateEnquiry: async (_: unknown, { id, status }: { id: string; status: string }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        if (!['NEW', 'CONTACTED', 'CLOSED'].includes(status)) throw new Error('Choose a valid enquiry status.')
+        const all = await readEnquiries()
+        const index = all.findIndex(enquiry => enquiry.id === id)
+        if (index < 0) throw new Error('That enquiry no longer exists.')
+        all[index] = { ...all[index], status: status as Enquiry['status'] }
+        await writeFile(dataPath, `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+        return all[index]
+      },
+      adminUpdateSettings: async (_: unknown, { input }: { input: SiteSettings }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        if (input.seoTitle.length > 70 || input.seoDescription.length > 320) throw new Error('SEO title or description is too long.')
+        await writeFile(settingsPath, `${JSON.stringify(input, null, 2)}\n`, 'utf8')
+        return input
+      },
+    },
+  },
+})
+
+type EnquiryInput = { name: string; email: string; phone?: string; interest: string; message: string }
+type CandidateInput = { name: string; email: string; phone: string; preferredRole: string; message?: string; resumeName: string; resumeBase64: string }
+const yoga = createYoga({ schema, graphqlEndpoint: '/graphql', graphiql: process.env.NODE_ENV !== 'production', context: ({ request }) => ({ request }) })
+const port = Number(process.env.PORT ?? 4000)
+const clientDist = resolve(dirname(fileURLToPath(import.meta.url)), '../../client/dist')
+const contentTypes: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' }
+
+createServer(async (request, response) => {
+  if (request.url?.startsWith('/graphql')) return yoga(request, response)
+  const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+  const requestedFile = resolve(clientDist, `.${pathname}`)
+  const isInsideClient = requestedFile === clientDist || requestedFile.startsWith(`${clientDist}${sep}`)
+  const filePath = isInsideClient ? requestedFile : resolve(clientDist, 'index.html')
+  try {
+    const contents = await readFile(filePath)
+    response.writeHead(200, { 'Content-Type': contentTypes[extname(filePath)] ?? 'application/octet-stream' })
+    response.end(contents)
+  } catch {
+    const contents = await readFile(resolve(clientDist, 'index.html'))
+    response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    response.end(contents)
+  }
+}).listen(port, () => console.log(`Priority Plus is ready at http://localhost:${port} (GraphQL: /graphql)`))
