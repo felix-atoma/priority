@@ -22,6 +22,12 @@ npm start
 
 The production server serves `client/dist` and the GraphQL endpoint from one origin on port 4000.
 
+## Deploy to Render
+
+The root `render.yaml` configures one Node web service for both the frontend and GraphQL API. It builds with `npm ci && npm run build`, starts with `npm start`, and exposes `/health` for Render health checks. Render generates `ADMIN_API_KEY`; copy its value from the service environment settings into the admin sign-in screen.
+
+The service stores enquiries, CVs, vacancies and site settings under `DATA_DIR`. The Blueprint mounts a 1 GB persistent disk at `/var/data`, so set `DATA_DIR=/var/data` as configured. Persistent disks require a paid Render service plan and incur Render charges. Keep the generated admin key private. The frontend uses the same-origin `/graphql` endpoint, so it does not need a separate API URL.
+
 ## Vacancy data and enquiries
 
 The first six vacancy records in `server/data/jobs.json` are clearly marked as examples. Replace them with current, approved roles before publishing. Vacancy search supports keyword, location and category filters.

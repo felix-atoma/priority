@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { timingSafeEqual, randomUUID } from 'node:crypto'
 import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -10,10 +10,38 @@ type Enquiry = { id: string; name: string; email: string; interest: string; mess
 type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string }
 
 const here = dirname(fileURLToPath(import.meta.url))
-const dataPath = resolve(here, '../data/enquiries.json')
-const jobsPath = resolve(here, '../data/jobs.json')
-const settingsPath = resolve(here, '../data/site.json')
-let writeQueue = Promise.resolve()
+const seedDataDir = resolve(here, '../data')
+const dataDir = resolve(process.env.DATA_DIR || seedDataDir)
+const dataPath = resolve(dataDir, 'enquiries.json')
+const jobsPath = resolve(dataDir, 'jobs.json')
+const settingsPath = resolve(dataDir, 'site.json')
+const cvsDir = resolve(dataDir, 'cvs')
+let writeQueue: Promise<void> = Promise.resolve()
+
+async function initializeData() {
+  await mkdir(cvsDir, { recursive: true })
+  for (const filename of ['jobs.json', 'site.json']) {
+    const target = resolve(dataDir, filename)
+    try {
+      await readFile(target)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      await copyFile(resolve(seedDataDir, filename), target)
+    }
+  }
+  try {
+    await readFile(dataPath)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    await writeFile(dataPath, '[]\n', 'utf8')
+  }
+}
+
+function serializeWrite<T>(operation: () => Promise<T>): Promise<T> {
+  const task = writeQueue.then(operation)
+  writeQueue = task.then(() => undefined, () => undefined)
+  return task
+}
 
 function requireAdmin(request: Request) {
   const expected = process.env.ADMIN_API_KEY ?? ''
@@ -41,14 +69,12 @@ async function readSettings(): Promise<SiteSettings> {
 }
 
 async function saveEnquiry(enquiry: Enquiry) {
-  const task = writeQueue.then(async () => {
+  return serializeWrite(async () => {
     const all = await readEnquiries()
     all.push(enquiry)
     await mkdir(dirname(dataPath), { recursive: true })
     await writeFile(dataPath, `${JSON.stringify(all, null, 2)}\n`, 'utf8')
   })
-  writeQueue = task.catch(() => undefined)
-  await task
 }
 
 const typeDefs = /* GraphQL */ `
@@ -85,7 +111,7 @@ const schema = createSchema({
         requireAdmin(context.request)
         const enquiry = (await readEnquiries()).find(item => item.id === id)
         if (!enquiry?.resumeFile) throw new Error('No resume is attached to this enquiry.')
-        const resumePath = resolve(here, '../data/cvs', enquiry.resumeFile)
+        const resumePath = resolve(cvsDir, enquiry.resumeFile)
         return { filename: enquiry.resumeFile, base64: (await readFile(resumePath)).toString('base64') }
       },
     },
@@ -120,8 +146,8 @@ const schema = createSchema({
         if (!signatures) throw new Error('The file contents do not match the selected CV format.')
         const id = randomUUID()
         const resumeFile = `${id}${extension}`
-        const cvPath = resolve(here, '../data/cvs', resumeFile)
-        await mkdir(dirname(cvPath), { recursive: true })
+        const cvPath = resolve(cvsDir, resumeFile)
+        await mkdir(cvsDir, { recursive: true })
         await writeFile(cvPath, resume)
         const enquiry: Enquiry = { id, name, email, phone, interest: 'Finding a job', message: `Preferred role: ${role}\n${input.message?.trim() ?? ''}`, createdAt: new Date().toISOString(), status: 'NEW', resumeFile }
         await saveEnquiry(enquiry)
@@ -135,36 +161,44 @@ const schema = createSchema({
       },
       adminSaveJob: async (_: unknown, { id, input }: { id?: string; input: Omit<Job, 'id' | 'sample'> }, context: { request: Request }) => {
         requireAdmin(context.request)
-        const all = await readJobs()
-        const job: Job = { ...input, id: id ?? crypto.randomUUID(), sample: false }
-        const next = id ? all.map(existing => existing.id === id ? job : existing) : [...all, job]
-        if (id && !all.some(existing => existing.id === id)) throw new Error('That vacancy no longer exists.')
-        await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-        return job
+        return serializeWrite(async () => {
+          const all = await readJobs()
+          const job: Job = { ...input, id: id ?? randomUUID(), sample: false }
+          const next = id ? all.map(existing => existing.id === id ? job : existing) : [...all, job]
+          if (id && !all.some(existing => existing.id === id)) throw new Error('That vacancy no longer exists.')
+          await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+          return job
+        })
       },
       adminDeleteJob: async (_: unknown, { id }: { id: string }, context: { request: Request }) => {
         requireAdmin(context.request)
-        const all = await readJobs()
-        const next = all.filter(job => job.id !== id)
-        if (next.length === all.length) return false
-        await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
-        return true
+        return serializeWrite(async () => {
+          const all = await readJobs()
+          const next = all.filter(job => job.id !== id)
+          if (next.length === all.length) return false
+          await writeFile(jobsPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+          return true
+        })
       },
       adminUpdateEnquiry: async (_: unknown, { id, status }: { id: string; status: string }, context: { request: Request }) => {
         requireAdmin(context.request)
         if (!['NEW', 'CONTACTED', 'CLOSED'].includes(status)) throw new Error('Choose a valid enquiry status.')
-        const all = await readEnquiries()
-        const index = all.findIndex(enquiry => enquiry.id === id)
-        if (index < 0) throw new Error('That enquiry no longer exists.')
-        all[index] = { ...all[index], status: status as Enquiry['status'] }
-        await writeFile(dataPath, `${JSON.stringify(all, null, 2)}\n`, 'utf8')
-        return all[index]
+        return serializeWrite(async () => {
+          const all = await readEnquiries()
+          const index = all.findIndex(enquiry => enquiry.id === id)
+          if (index < 0) throw new Error('That enquiry no longer exists.')
+          all[index] = { ...all[index], status: status as Enquiry['status'] }
+          await writeFile(dataPath, `${JSON.stringify(all, null, 2)}\n`, 'utf8')
+          return all[index]
+        })
       },
       adminUpdateSettings: async (_: unknown, { input }: { input: SiteSettings }, context: { request: Request }) => {
         requireAdmin(context.request)
         if (input.seoTitle.length > 70 || input.seoDescription.length > 320) throw new Error('SEO title or description is too long.')
-        await writeFile(settingsPath, `${JSON.stringify(input, null, 2)}\n`, 'utf8')
-        return input
+        return serializeWrite(async () => {
+          await writeFile(settingsPath, `${JSON.stringify(input, null, 2)}\n`, 'utf8')
+          return input
+        })
       },
     },
   },
@@ -177,9 +211,21 @@ const port = Number(process.env.PORT ?? 4000)
 const clientDist = resolve(dirname(fileURLToPath(import.meta.url)), '../../client/dist')
 const contentTypes: Record<string, string> = { '.css': 'text/css; charset=utf-8', '.html': 'text/html; charset=utf-8', '.ico': 'image/x-icon', '.jpeg': 'image/jpeg', '.jpg': 'image/jpeg', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp' }
 
-createServer(async (request, response) => {
+const server = createServer(async (request, response) => {
+  if (request.url === '/health' && (request.method === 'GET' || request.method === 'HEAD')) {
+    response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
+    response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ status: 'ok' }))
+    return
+  }
   if (request.url?.startsWith('/graphql')) return yoga(request, response)
-  const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+  let pathname: string
+  try {
+    pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname)
+  } catch {
+    response.writeHead(400)
+    response.end('Invalid URL')
+    return
+  }
   const requestedFile = resolve(clientDist, `.${pathname}`)
   const isInsideClient = requestedFile === clientDist || requestedFile.startsWith(`${clientDist}${sep}`)
   const filePath = isInsideClient ? requestedFile : resolve(clientDist, 'index.html')
@@ -192,4 +238,7 @@ createServer(async (request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
     response.end(contents)
   }
-}).listen(port, () => console.log(`Priority Plus is ready at http://localhost:${port} (GraphQL: /graphql)`))
+})
+
+await initializeData()
+server.listen(port, () => console.log(`Priority Plus is ready at http://localhost:${port} (GraphQL: /graphql)`))

@@ -2,5 +2,6 @@ node_modules/
 client/dist/
 server/dist/
 server/data/enquiries.json
+server/data/cvs/
 client/.env
 server/.env
