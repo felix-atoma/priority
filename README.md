@@ -24,9 +24,9 @@ The production server serves `client/dist` and the GraphQL endpoint from one ori
 
 ## Deploy to Render
 
-The root `render.yaml` configures one Node web service for both the frontend and GraphQL API. It builds with `npm ci && npm run build`, starts with `npm start`, and exposes `/health` for Render health checks. Render generates `ADMIN_API_KEY`; copy its value from the service environment settings into the admin sign-in screen.
+The root `render.yaml` configures one free Node web service for both the frontend and GraphQL API. It builds with `npm ci && npm run build`, starts with `npm start`, and exposes `/health` for Render health checks. Render generates `ADMIN_API_KEY`; copy its value from the service environment settings into the admin sign-in screen.
 
-The service stores enquiries, CVs, vacancies and site settings under `DATA_DIR`. The Blueprint mounts a 1 GB persistent disk at `/var/data`, so set `DATA_DIR=/var/data` as configured. Persistent disks require a paid Render service plan and incur Render charges. Keep the generated admin key private. The frontend uses the same-origin `/graphql` endpoint, so it does not need a separate API URL.
+The service stores enquiries, CVs, vacancies and site settings under `DATA_DIR`. On Render Free, that storage is temporary: Render can erase it when the service spins down, restarts or redeploys. The free web service also spins down after 15 minutes without traffic, so its next request can take about a minute to respond. Keep the generated admin key private. The frontend uses the same-origin `/graphql` endpoint, so it does not need a separate API URL. For durable records without a paid web service, connect a database; Render's free Postgres currently expires after 30 days, so it is suitable only for a temporary trial.
 
 ## Vacancy data and enquiries
 

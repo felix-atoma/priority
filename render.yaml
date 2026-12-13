@@ -2,18 +2,14 @@ services:
   - type: web
     name: priority-plus
     runtime: node
-    plan: starter
+    plan: free
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /health
-    disk:
-      name: priority-plus-data
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_ENV
         value: production
       - key: DATA_DIR
-        value: /var/data
+        value: /tmp/priority-plus-data
       - key: ADMIN_API_KEY
         generateValue: true
