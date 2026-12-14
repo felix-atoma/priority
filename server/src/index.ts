@@ -87,8 +87,26 @@ const typeDefs = /* GraphQL */ `
   input JobInput { title: String!, company: String!, location: String!, category: String!, type: String!, description: String!, featured: Boolean! }
   input SiteSettingsInput { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String! }
   type Query { jobs(search: String, location: String, category: String): [Job!]!, jobCategories: [String!]!, siteSettings: SiteSettings!, adminEnquiries: [Enquiry!]!, adminResume(id: ID!): ResumeDownload! }
-  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
+  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminRotateApiKey(newKey: String!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
 `
+
+async function rotateRenderAdminKey(newKey: string) {
+  const renderApiKey = process.env.RENDER_API_KEY
+  const serviceId = process.env.RENDER_SERVICE_ID
+  if (!renderApiKey) throw new Error('Admin key rotation is not configured. Add RENDER_API_KEY to the Render service environment.')
+  if (!serviceId) throw new Error('Render did not provide a service ID for admin key rotation.')
+
+  const headers = { authorization: `Bearer ${renderApiKey}`, 'content-type': 'application/json' }
+  const envResponse = await fetch(`https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/env-vars/ADMIN_API_KEY`, {
+    method: 'PUT', headers, body: JSON.stringify({ value: newKey }), signal: AbortSignal.timeout(15_000),
+  })
+  if (!envResponse.ok) throw new Error(`Render could not save the new admin key (HTTP ${envResponse.status}). Check the API key's service environment-variable permissions.`)
+
+  const deployResponse = await fetch(`https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/deploys`, {
+    method: 'POST', headers, body: JSON.stringify({ deployMode: 'deploy_only' }), signal: AbortSignal.timeout(15_000),
+  })
+  if (!deployResponse.ok) throw new Error(`Render saved the new key, but could not start its deployment (HTTP ${deployResponse.status}). Start a deploy in Render to activate the key.`)
+}
 
 const schema = createSchema({
   typeDefs,
@@ -158,6 +176,15 @@ const schema = createSchema({
         const supplied = Buffer.from(key)
         const stored = Buffer.from(expected)
         return Boolean(expected && supplied.length === stored.length && timingSafeEqual(supplied, stored))
+      },
+      adminRotateApiKey: async (_: unknown, { newKey }: { newKey: string }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        if (!/^[\x21-\x7E]{32,200}$/.test(newKey)) throw new Error('Use a unique admin key containing 32–200 printable characters, with no spaces.')
+        const current = Buffer.from(process.env.ADMIN_API_KEY ?? '')
+        const requested = Buffer.from(newKey)
+        if (current.length === requested.length && timingSafeEqual(current, requested)) throw new Error('Choose a different admin key.')
+        await rotateRenderAdminKey(newKey)
+        return true
       },
       adminSaveJob: async (_: unknown, { id, input }: { id?: string; input: Omit<Job, 'id' | 'sample'> }, context: { request: Request }) => {
         requireAdmin(context.request)
