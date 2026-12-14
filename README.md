@@ -28,6 +28,12 @@ The root `render.yaml` configures one free Node web service for both the fronten
 
 The service stores enquiries, CVs, vacancies and site settings under `DATA_DIR`. On Render Free, that storage is temporary: Render can erase it when the service spins down, restarts or redeploys. The free web service also spins down after 15 minutes without traffic, so its next request can take about a minute to respond. Keep the generated admin key private. The frontend uses the same-origin `/graphql` endpoint, so it does not need a separate API URL. For durable records without a paid web service, connect a database; Render's free Postgres currently expires after 30 days, so it is suitable only for a temporary trial.
 
+## Use Render as the API for a Vercel frontend
+
+The Render service also exposes GraphQL at `https://priority-plus.onrender.com/graphql`. If the frontend is deployed separately on Vercel, set `VITE_GRAPHQL_URL` in the Vercel project settings to that full URL for Production, Preview and Development as needed, then redeploy the frontend. Set it on the Vercel project whose root directory is `client`. The checked-in `client/.env.example` keeps `/graphql` for local development, where Vite proxies requests to the local API.
+
+After deployment, `https://priority-plus.onrender.com/health` should return `{"status":"ok"}`. Keep `ADMIN_API_KEY` configured on Render and enter its value only in the admin sign-in form; do not expose it through a `VITE_` variable. The Render free service can sleep when idle, so the first API request after a quiet period may take about a minute.
+
 ## Vacancy data and enquiries
 
 The first six vacancy records in `server/data/jobs.json` are clearly marked as examples. Replace them with current, approved roles before publishing. Vacancy search supports keyword, location and category filters.
