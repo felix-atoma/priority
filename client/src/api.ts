@@ -11,6 +11,10 @@ export async function graphQL<T>(query: string, variables?: Record<string, unkno
     : configuredEndpoint || '/graphql'
   const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ query, variables }) })
   const payload = await response.json()
-  if (!response.ok || payload.errors?.length) throw new Error(payload.errors?.[0]?.message || 'The request could not be completed.')
+  if (!response.ok || payload.errors?.length) {
+    const error = payload.errors?.[0]
+    const field = Array.isArray(error?.path) ? ` (field: ${error.path.join('.')})` : ''
+    throw new Error(`${error?.message || 'The request could not be completed.'}${field}`)
+  }
   return payload.data as T
 }
