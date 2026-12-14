@@ -11,6 +11,10 @@ services:
         value: production
       - key: DATA_DIR
         value: /tmp/priority-plus-data
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
       - key: ADMIN_API_KEY
         generateValue: true
       - key: RENDER_API_KEY

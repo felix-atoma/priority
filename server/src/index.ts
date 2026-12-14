@@ -15,6 +15,11 @@ const here = dirname(fileURLToPath(import.meta.url))
 const seedDataDir = resolve(here, '../data')
 const dataDir = resolve(process.env.DATA_DIR || seedDataDir)
 const dataPath = resolve(dataDir, 'enquiries.json')
+const supabaseUrl = process.env.SUPABASE_URL?.replace(/\/$/, '')
+const supabaseSecretKey = process.env.SUPABASE_SECRET_KEY
+const supabaseServiceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+const supabaseKey = supabaseSecretKey || supabaseServiceRoleKey
+const supabaseEnquiriesUrl = supabaseUrl && supabaseKey ? `${supabaseUrl}/rest/v1/enquiries` : undefined
 const jobsPath = resolve(dataDir, 'jobs.json')
 const settingsPath = resolve(dataDir, 'site.json')
 const cvsDir = resolve(dataDir, 'cvs')
@@ -37,6 +42,13 @@ async function initializeData() {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     await writeFile(dataPath, '[]\n', 'utf8')
   }
+  if (supabaseEnquiriesUrl) {
+    const legacyEnquiries = JSON.parse(await readFile(dataPath, 'utf8')) as Enquiry[]
+    if (legacyEnquiries.length) {
+      const response = await fetch(supabaseEnquiriesUrl, { method: 'POST', headers: supabaseHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(legacyEnquiries) })
+      if (!response.ok) throw new Error(`Unable to migrate saved enquiries to Supabase (${response.status}).`)
+    }
+  }
 }
 
 function serializeWrite<T>(operation: () => Promise<T>): Promise<T> {
@@ -55,11 +67,22 @@ function requireAdmin(request: Request) {
 }
 
 async function readEnquiries(): Promise<Enquiry[]> {
+  if (supabaseEnquiriesUrl) {
+    const response = await fetch(`${supabaseEnquiriesUrl}?select=id,name,email,phone,interest,message,createdAt,status,resumeFile&order=createdAt.desc`, { headers: supabaseHeaders() })
+    if (!response.ok) throw new Error(`Unable to read enquiries from Supabase (${response.status}).`)
+    return await response.json() as Enquiry[]
+  }
   try { return JSON.parse(await readFile(dataPath, 'utf8')) as Enquiry[] }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
     throw error
   }
+}
+
+function supabaseHeaders(extra: Record<string, string> = {}): HeadersInit {
+  const headers: Record<string, string> = { apikey: supabaseKey!, 'Content-Type': 'application/json', ...extra }
+  if (supabaseServiceRoleKey && !supabaseSecretKey) headers.Authorization = `Bearer ${supabaseServiceRoleKey}`
+  return headers
 }
 
 async function readJobs(): Promise<Job[]> {
@@ -91,6 +114,11 @@ function readSiteImages(): SiteImages {
 
 async function saveEnquiry(enquiry: Enquiry) {
   return serializeWrite(async () => {
+    if (supabaseEnquiriesUrl) {
+      const response = await fetch(supabaseEnquiriesUrl, { method: 'POST', headers: supabaseHeaders({ Prefer: 'resolution=merge-duplicates,return=minimal' }), body: JSON.stringify(enquiry) })
+      if (!response.ok) throw new Error(`Unable to save enquiry to Supabase (${response.status}).`)
+      return
+    }
     const all = await readEnquiries()
     all.push(enquiry)
     await mkdir(dirname(dataPath), { recursive: true })
@@ -233,6 +261,13 @@ const schema = createSchema({
         requireAdmin(context.request)
         if (!['NEW', 'CONTACTED', 'CLOSED'].includes(status)) throw new Error('Choose a valid enquiry status.')
         return serializeWrite(async () => {
+          if (supabaseEnquiriesUrl) {
+            const response = await fetch(`${supabaseEnquiriesUrl}?id=eq.${encodeURIComponent(id)}&select=id,name,email,phone,interest,message,createdAt,status,resumeFile`, { method: 'PATCH', headers: supabaseHeaders({ Prefer: 'return=representation' }), body: JSON.stringify({ status }) })
+            if (!response.ok) throw new Error(`Unable to update enquiry in Supabase (${response.status}).`)
+            const updated = await response.json() as Enquiry[]
+            if (!updated[0]) throw new Error('That enquiry no longer exists.')
+            return updated[0]
+          }
           const all = await readEnquiries()
           const index = all.findIndex(enquiry => enquiry.id === id)
           if (index < 0) throw new Error('That enquiry no longer exists.')
