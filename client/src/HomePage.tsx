@@ -1,8 +1,9 @@
 import type { FormEvent } from 'react'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BadgeCheck, BriefcaseBusiness, Building2, Check, ClipboardCheck, FileCheck2, Globe2, Handshake, MapPin, MessageCircle, Phone, Plane, SearchCheck, ShieldCheck, UserRoundCheck, Users, WalletCards } from 'lucide-react'
-import type { SiteSettings } from './types'
+import { JobSearch } from './SitePage'
+import type { Job, SiteSettings } from './types'
 
-type Props={site:SiteSettings;notice:string;onEnquiry:(event:FormEvent<HTMLFormElement>)=>void}
+type Props={site:SiteSettings;jobs:Job[];loading:boolean;notice:string;onSearch:(term:string,place:string,category:string)=>void;onEnquiry:(event:FormEvent<HTMLFormElement>)=>void}
 
 const services=[
  {n:'01',title:'Overseas recruitment',text:'Source motivated candidates in Ghana for skilled and unskilled roles in the UAE.',icon:Handshake,href:'/employers'},
@@ -38,7 +39,7 @@ const steps=[
  {label:'Next step support',text:'Our team stays available as candidates and employers move forward.',icon:Plane},
 ]
 
-export default function HomePage({site,notice,onEnquiry}:Props){
+export default function HomePage({site,jobs,loading,notice,onSearch,onEnquiry}:Props){
  const whatsapp=site.uaePhone.replace(/\D/g,'')
  return <main className="reference-home">
   <section className="reference-hero">
@@ -54,6 +55,8 @@ export default function HomePage({site,notice,onEnquiry}:Props){
     <div className="reference-hero-visual"><img src={site.homeHeroImageUrl} alt="A recruitment consultant working with an employer team"/><div className="hero-image-caption"><span>PEOPLE. POTENTIAL. PROGRESS.</span><strong>Moving opportunity<br/>forward, together.</strong></div><div className="hero-image-index"><ArrowDownRight size={18}/><span>01 / 08</span></div></div>
    </div>
   </section>
+
+  <section className="home-vacancies" id="open-roles"><div className="wrap"><div className="home-vacancies-heading"><div><span className="eyebrow"><span/> CURRENT OPPORTUNITIES</span><h2>Search vacancies</h2><p>Browse current roles by job title, location, or category.</p></div><a className="text-link" href="/job-seekers">View all opportunities <ArrowUpRight size={16}/></a></div><JobSearch jobs={jobs} loading={loading} onSearch={onSearch}/>{notice&&<p className="notice" role="status">{notice}</p>}</div></section>
 
   <section className="reference-services" id="services"><div className="wrap"><div className="reference-section-heading"><div><span className="eyebrow"><span/> RECRUITMENT & SERVICES</span><h2>Support built around<br/>your workforce needs.</h2></div><p>From employer requirements to candidate journeys, Priority Plus helps make each next step clearer.</p></div><div className="reference-service-grid">{services.map(({n,title,text,icon:Icon,href})=><a className="reference-service-card" href={href} key={n}><div className="reference-service-top"><span className="reference-service-number">{n}</span><span className="reference-service-icon"><Icon size={21}/></span></div><h3>{title}</h3><p>{text}</p><span className="service-link">Explore service <ArrowUpRight size={15}/></span></a>)}</div></div></section>
 

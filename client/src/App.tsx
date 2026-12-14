@@ -4,6 +4,7 @@ import { ArrowUpRight, MapPin, Menu, Moon, Phone, Sun, X } from 'lucide-react'
 import { graphQL } from './api'
 import AdminDashboard from './AdminDashboard'
 import HomePage from './HomePage'
+import InterestPopup from './InterestPopup'
 import SitePage from './SitePage'
 import type { Job, SiteSettings } from './types'
 export default function App(){
@@ -45,7 +46,7 @@ export default function App(){
  return <>
  <div className="topline"><div className="wrap topline-inner"><span>{site.location} · Recruitment to {site.destination}</span><div><a href={`tel:${site.ghanaPhone.replace(/[^\d+]/g, "")}`}>Ghana: {site.ghanaPhone}</a><a href={`tel:${site.uaePhone.replace(/[^\d+]/g, "")}`}>UAE: {site.uaePhone}</a></div></div></div>
  <header className="header"><div className="wrap nav-row"><a className="brand" href="/"><img src={logoUrl} alt="Priority Plus Company logo"/></a><nav className={menu?'nav-links open':'nav-links'}>{nav.map(([label,href])=><a href={href} onClick={()=>setMenu(false)} key={label}>{label}</a>)}<a className="nav-cta" href={route==="/"?"#consultation":"/contact"}>Request consultation <ArrowUpRight size={16}/></a></nav><button className="theme-toggle" onClick={()=>setDarkTheme(value=>!value)} aria-label={darkTheme?"Use light theme":"Use dark theme"}>{darkTheme?<Sun size={17}/>:<Moon size={17}/>}</button><button className="menu-toggle" onClick={()=>setMenu(!menu)} aria-label="Toggle menu">{menu?<X/>:<Menu/>}</button></div></header>
-  {route==="/"?<HomePage site={site} notice={notice} onEnquiry={contact}/>:<SitePage route={route} jobs={jobs} loading={loadingJobs} settings={site} notice={notice} onSearch={(term,place,cat)=>void loadJobs(term,place,cat)} onEnquiry={contact}/>}
+  {route==="/"?<HomePage site={site} jobs={jobs} loading={loadingJobs} notice={notice} onSearch={(term,place,cat)=>void loadJobs(term,place,cat)} onEnquiry={contact}/>:<SitePage route={route} jobs={jobs} loading={loadingJobs} settings={site} notice={notice} onSearch={(term,place,cat)=>void loadJobs(term,place,cat)} onEnquiry={contact}/>}
  <footer className="reference-footer">
   <div className="wrap reference-footer-grid">
    <div className="reference-footer-brand"><a href="/"><img src={logoUrl} alt="Priority Plus Company"/></a><p>{site.companyName} connects employers with talent and supports candidates exploring opportunities in {site.destination}.</p><span>{site.location}</span></div>
@@ -56,4 +57,5 @@ export default function App(){
   </div>
   <div className="wrap reference-footer-bottom"><span>© 2026 {site.companyName}. All rights reserved.</span><a href="#top" onClick={event=>{event.preventDefault();window.scrollTo({top:0,behavior:"smooth"})}}>Back to top <ArrowUpRight size={14}/></a></div>
  </footer>
+ <InterestPopup/>
  </>}
