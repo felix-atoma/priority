@@ -7,7 +7,9 @@ import { createSchema, createYoga } from 'graphql-yoga'
 
 type Job = { id: string; title: string; company: string; location: string; category: string; type: string; description: string; featured: boolean; sample: boolean }
 type Enquiry = { id: string; name: string; email: string; interest: string; message: string; createdAt: string; status: 'NEW' | 'CONTACTED' | 'CLOSED'; phone: string; resumeFile?: string }
-type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string }
+type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string; logoImageUrl: string; homeHeroImageUrl: string; interiorHeroImageUrl: string }
+type SiteImages = Pick<SiteSettings, 'logoImageUrl' | 'homeHeroImageUrl' | 'interiorHeroImageUrl'>
+type EditableSiteSettings = Omit<SiteSettings, keyof SiteImages>
 
 const here = dirname(fileURLToPath(import.meta.url))
 const seedDataDir = resolve(here, '../data')
@@ -64,8 +66,27 @@ async function readJobs(): Promise<Job[]> {
   return JSON.parse(await readFile(jobsPath, 'utf8')) as Job[]
 }
 
-async function readSettings(): Promise<SiteSettings> {
-  return JSON.parse(await readFile(settingsPath, 'utf8')) as SiteSettings
+async function readSettings(): Promise<EditableSiteSettings> {
+  return JSON.parse(await readFile(settingsPath, 'utf8')) as EditableSiteSettings
+}
+
+const defaultSiteImages: SiteImages = {
+  logoImageUrl: '',
+  homeHeroImageUrl: 'https://hr.bbhworld.com/images/photos/workshop-session-1600.webp',
+  interiorHeroImageUrl: 'https://hr.bbhworld.com/images/photos/workshop-session-1600.webp',
+}
+
+function readSiteImages(): SiteImages {
+  try {
+    const configured = JSON.parse(process.env.SITE_IMAGES_JSON ?? '{}') as Partial<SiteImages>
+    return {
+      logoImageUrl: typeof configured.logoImageUrl === 'string' ? configured.logoImageUrl : defaultSiteImages.logoImageUrl,
+      homeHeroImageUrl: typeof configured.homeHeroImageUrl === 'string' && configured.homeHeroImageUrl ? configured.homeHeroImageUrl : defaultSiteImages.homeHeroImageUrl,
+      interiorHeroImageUrl: typeof configured.interiorHeroImageUrl === 'string' && configured.interiorHeroImageUrl ? configured.interiorHeroImageUrl : defaultSiteImages.interiorHeroImageUrl,
+    }
+  } catch {
+    return defaultSiteImages
+  }
 }
 
 async function saveEnquiry(enquiry: Enquiry) {
@@ -80,32 +101,33 @@ async function saveEnquiry(enquiry: Enquiry) {
 const typeDefs = /* GraphQL */ `
   type Job { id: ID!, title: String!, company: String!, location: String!, category: String!, type: String!, description: String!, featured: Boolean!, sample: Boolean! }
   type Enquiry { id: ID!, name: String!, email: String!, phone: String!, interest: String!, message: String!, createdAt: String!, status: String!, resumeFile: String }
-  type SiteSettings { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String! }
+  type SiteSettings { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String!, logoImageUrl: String!, homeHeroImageUrl: String!, interiorHeroImageUrl: String! }
   input EnquiryInput { name: String!, email: String!, phone: String, interest: String!, message: String! }
   input CandidateInput { name: String!, email: String!, phone: String!, preferredRole: String!, message: String, resumeName: String!, resumeBase64: String! }
   type ResumeDownload { filename: String!, base64: String! }
   input JobInput { title: String!, company: String!, location: String!, category: String!, type: String!, description: String!, featured: Boolean! }
-  input SiteSettingsInput { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String! }
+  input SiteSettingsInput { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String!, logoImageUrl: String!, homeHeroImageUrl: String!, interiorHeroImageUrl: String! }
   type Query { jobs(search: String, location: String, category: String): [Job!]!, jobCategories: [String!]!, siteSettings: SiteSettings!, adminEnquiries: [Enquiry!]!, adminResume(id: ID!): ResumeDownload! }
-  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminRotateApiKey(newKey: String!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
+  input SiteImagesInput { logoImageUrl: String!, homeHeroImageUrl: String!, interiorHeroImageUrl: String! }
+  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminRotateApiKey(newKey: String!): Boolean!, adminUpdateSiteImages(input: SiteImagesInput!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
 `
 
-async function rotateRenderAdminKey(newKey: string) {
+async function updateRenderEnvironmentVariable(name: 'ADMIN_API_KEY' | 'SITE_IMAGES_JSON', value: string) {
   const renderApiKey = process.env.RENDER_API_KEY
   const serviceId = process.env.RENDER_SERVICE_ID
-  if (!renderApiKey) throw new Error('Admin key rotation is not configured. Add RENDER_API_KEY to the Render service environment.')
-  if (!serviceId) throw new Error('Render did not provide a service ID for admin key rotation.')
+  if (!renderApiKey) throw new Error('Render updates are not configured. Add RENDER_API_KEY to the Render service environment.')
+  if (!serviceId) throw new Error('Render did not provide a service ID for this update.')
 
   const headers = { authorization: `Bearer ${renderApiKey}`, 'content-type': 'application/json' }
-  const envResponse = await fetch(`https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/env-vars/ADMIN_API_KEY`, {
-    method: 'PUT', headers, body: JSON.stringify({ value: newKey }), signal: AbortSignal.timeout(15_000),
+  const envResponse = await fetch(`https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/env-vars/${name}`, {
+    method: 'PUT', headers, body: JSON.stringify({ value }), signal: AbortSignal.timeout(15_000),
   })
-  if (!envResponse.ok) throw new Error(`Render could not save the new admin key (HTTP ${envResponse.status}). Check the API key's service environment-variable permissions.`)
+  if (!envResponse.ok) throw new Error(`Render could not save this change (HTTP ${envResponse.status}). Check the API key's service environment-variable permissions.`)
 
   const deployResponse = await fetch(`https://api.render.com/v1/services/${encodeURIComponent(serviceId)}/deploys`, {
     method: 'POST', headers, body: JSON.stringify({ deployMode: 'deploy_only' }), signal: AbortSignal.timeout(15_000),
   })
-  if (!deployResponse.ok) throw new Error(`Render saved the new key, but could not start its deployment (HTTP ${deployResponse.status}). Start a deploy in Render to activate the key.`)
+  if (!deployResponse.ok) throw new Error(`Render saved this change, but could not start its deployment (HTTP ${deployResponse.status}). Start a deploy in Render to activate it.`)
 }
 
 const schema = createSchema({
@@ -123,7 +145,7 @@ const schema = createSchema({
         )
       },
       jobCategories: async () => [...new Set((await readJobs()).map(job => job.category))].sort(),
-      siteSettings: () => readSettings(),
+      siteSettings: async () => ({ ...(await readSettings()), ...readSiteImages() }),
       adminEnquiries: async (_: unknown, __: unknown, context: { request: Request }) => { requireAdmin(context.request); return (await readEnquiries()).sort((a, b) => b.createdAt.localeCompare(a.createdAt)) },
       adminResume: async (_: unknown, { id }: { id: string }, context: { request: Request }) => {
         requireAdmin(context.request)
@@ -183,7 +205,7 @@ const schema = createSchema({
         const current = Buffer.from(process.env.ADMIN_API_KEY ?? '')
         const requested = Buffer.from(newKey)
         if (current.length === requested.length && timingSafeEqual(current, requested)) throw new Error('Choose a different admin key.')
-        await rotateRenderAdminKey(newKey)
+        await updateRenderEnvironmentVariable('ADMIN_API_KEY', newKey)
         return true
       },
       adminSaveJob: async (_: unknown, { id, input }: { id?: string; input: Omit<Job, 'id' | 'sample'> }, context: { request: Request }) => {
@@ -223,9 +245,30 @@ const schema = createSchema({
         requireAdmin(context.request)
         if (input.seoTitle.length > 70 || input.seoDescription.length > 320) throw new Error('SEO title or description is too long.')
         return serializeWrite(async () => {
-          await writeFile(settingsPath, `${JSON.stringify(input, null, 2)}\n`, 'utf8')
-          return input
+          const { logoImageUrl: _logoImageUrl, homeHeroImageUrl: _homeHeroImageUrl, interiorHeroImageUrl: _interiorHeroImageUrl, ...publicSettings } = input
+          await writeFile(settingsPath, `${JSON.stringify(publicSettings, null, 2)}\n`, 'utf8')
+          return { ...publicSettings, ...readSiteImages() }
         })
+      },
+      adminUpdateSiteImages: async (_: unknown, { input }: { input: SiteImages }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        const validateImageUrl = (value: string, label: string) => {
+          const trimmed = value.trim()
+          if (!trimmed && label === 'logo') return ''
+          if (!trimmed) throw new Error(`The ${label} image URL is required.`)
+          if (trimmed.length > 1000) throw new Error(`The ${label} image URL must be 1,000 characters or fewer.`)
+          let url: URL
+          try { url = new URL(trimmed) } catch { throw new Error(`Enter a complete HTTPS URL for the ${label} image.`) }
+          if (url.protocol !== 'https:' || url.username || url.password) throw new Error(`The ${label} image must use a public HTTPS URL.`)
+          return url.toString()
+        }
+        const images: SiteImages = {
+          logoImageUrl: validateImageUrl(input.logoImageUrl, 'logo'),
+          homeHeroImageUrl: validateImageUrl(input.homeHeroImageUrl, 'homepage hero'),
+          interiorHeroImageUrl: validateImageUrl(input.interiorHeroImageUrl, 'page banner'),
+        }
+        await updateRenderEnvironmentVariable('SITE_IMAGES_JSON', JSON.stringify(images))
+        return true
       },
     },
   },

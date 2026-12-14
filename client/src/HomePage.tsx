@@ -51,7 +51,7 @@ export default function HomePage({site,notice,onEnquiry}:Props){
      <a className="reference-whatsapp" href={`https://wa.me/${whatsapp}`} target="_blank" rel="noreferrer"><MessageCircle size={16}/> Contact us on WhatsApp</a>
      <div className="reference-proof"><span><strong>Ghana</strong> talent network</span><i/><span><strong>UAE</strong> opportunities</span></div>
     </div>
-    <div className="reference-hero-visual"><img src="https://hr.bbhworld.com/images/photos/workshop-session-1600.webp" alt="A recruitment consultant working with an employer team"/><div className="hero-image-caption"><span>PEOPLE. POTENTIAL. PROGRESS.</span><strong>Moving opportunity<br/>forward, together.</strong></div><div className="hero-image-index"><ArrowDownRight size={18}/><span>01 / 08</span></div></div>
+    <div className="reference-hero-visual"><img src={site.homeHeroImageUrl} alt="A recruitment consultant working with an employer team"/><div className="hero-image-caption"><span>PEOPLE. POTENTIAL. PROGRESS.</span><strong>Moving opportunity<br/>forward, together.</strong></div><div className="hero-image-index"><ArrowDownRight size={18}/><span>01 / 08</span></div></div>
    </div>
   </section>
 

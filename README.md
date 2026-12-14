@@ -24,11 +24,13 @@ The production server serves `client/dist` and the GraphQL endpoint from one ori
 
 ## Deploy to Render
 
-The root `render.yaml` configures one free Node web service for both the frontend and GraphQL API. It builds with `npm ci && npm run build`, starts with `npm start`, and exposes `/health` for Render health checks. Render generates `ADMIN_API_KEY`; copy its value from the service environment settings into the admin sign-in screen.
+The root `render.yaml` configures one free Node web service for both the frontend and GraphQL API. It builds with `npm ci --include=dev && npm run build`, starts with `npm start`, and exposes `/health` for Render health checks. Render generates `ADMIN_API_KEY`; copy its value from the service environment settings into the admin sign-in screen.
 
 The service stores enquiries, CVs, vacancies and site settings under `DATA_DIR`. On Render Free, that storage is temporary: Render can erase it when the service spins down, restarts or redeploys. The free web service also spins down after 15 minutes without traffic, so its next request can take about a minute to respond. Keep the generated admin key private. The frontend uses the same-origin `/graphql` endpoint, so it does not need a separate API URL. For durable records without a paid web service, connect a database; Render's free Postgres currently expires after 30 days, so it is suitable only for a temporary trial.
 
 The admin dashboard's Security tab can rotate `ADMIN_API_KEY` on Render. To enable it, create a scoped Render API key with permission to set service environment variables and run deployments, then add it to the Render service as `RENDER_API_KEY`. Render provides `RENDER_SERVICE_ID` automatically. The Render API credential stays on the server and is never sent to the browser. Rotating the admin key saves the new value and starts a deploy; sign in with the new value after that deploy is live. See [Render API key permissions](https://render.com/docs/api-keys).
+
+The dashboard's Images tab changes the company logo, homepage hero, and interior page banner with publicly accessible HTTPS image URLs. It stores these URLs in Render's `SITE_IMAGES_JSON` environment variable and starts a deployment, so image changes survive service restarts. Direct file uploads are not supported; host the image first and paste its public URL. This also requires `RENDER_API_KEY` to be configured.
 
 ## Use Render as the API for a Vercel frontend
 

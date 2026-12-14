@@ -1,3 +1,3 @@
 export type Job = { id: string; title: string; company: string; location: string; category: string; type: string; description: string; featured: boolean; sample: boolean }
-export type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string }
+export type SiteSettings = { companyName: string; location: string; destination: string; ghanaPhone: string; uaePhone: string; recruitmentFocus: string; seoTitle: string; seoDescription: string; seoKeywords: string; publicUrl: string; logoImageUrl: string; homeHeroImageUrl: string; interiorHeroImageUrl: string }
 export type Enquiry = { id: string; name: string; email: string; phone: string; interest: string; message: string; createdAt: string; status: 'NEW' | 'CONTACTED' | 'CLOSED'; resumeFile?: string }
