@@ -69,7 +69,11 @@ function requireAdmin(request: Request) {
 async function readEnquiries(): Promise<Enquiry[]> {
   if (supabaseEnquiriesUrl) {
     const response = await fetch(`${supabaseEnquiriesUrl}?select=id,name,email,phone,interest,message,createdAt,status,resumeFile&order=createdAt.desc`, { headers: supabaseHeaders() })
-    if (!response.ok) throw new Error(`Unable to read enquiries from Supabase (${response.status}).`)
+    if (!response.ok) {
+      const details = (await response.text()).replace(/[\r\n\t]+/g, ' ').slice(0, 1000)
+      console.error('[supabase] Enquiries read failed.', { status: response.status, details })
+      throw new Error(`Unable to read enquiries from Supabase (${response.status}).`)
+    }
     return await response.json() as Enquiry[]
   }
   try { return JSON.parse(await readFile(dataPath, 'utf8')) as Enquiry[] }
