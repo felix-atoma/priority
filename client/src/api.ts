@@ -2,10 +2,12 @@ export async function graphQL<T>(query: string, variables?: Record<string, unkno
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (adminKey) headers.authorization = `Bearer ${adminKey}`
   const configuredEndpoint = import.meta.env.VITE_GRAPHQL_URL
+  const productionEndpoint = 'https://priority-plus.onrender.com/graphql'
+  const configuredOrigin = configuredEndpoint ? new URL(configuredEndpoint, window.location.origin).origin : ''
   const endpoint = import.meta.env.PROD
-    ? configuredEndpoint && configuredEndpoint !== '/graphql'
+    ? configuredEndpoint && configuredOrigin !== window.location.origin
       ? configuredEndpoint
-      : 'https://priority-plus.onrender.com/graphql'
+      : productionEndpoint
     : configuredEndpoint || '/graphql'
   const response = await fetch(endpoint, { method: 'POST', headers, body: JSON.stringify({ query, variables }) })
   const payload = await response.json()
