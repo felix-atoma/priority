@@ -30,7 +30,7 @@ Enquiries are stored in Supabase when `SUPABASE_URL` and `SUPABASE_SECRET_KEY` a
 
 The admin dashboard's Security tab can rotate `ADMIN_API_KEY` on Render. To enable it, create a scoped Render API key with permission to set service environment variables and run deployments, then add it to the Render service as `RENDER_API_KEY`. Render provides `RENDER_SERVICE_ID` automatically. The Render API credential stays on the server and is never sent to the browser. Rotating the admin key saves the new value and starts a deploy; sign in with the new value after that deploy is live. See [Render API key permissions](https://render.com/docs/api-keys).
 
-The dashboard's Images tab changes the company logo, homepage hero, and interior page banner with publicly accessible HTTPS image URLs. It stores these URLs in Render's `SITE_IMAGES_JSON` environment variable and starts a deployment, so image changes survive service restarts. Direct file uploads are not supported; host the image first and paste its public URL. This also requires `RENDER_API_KEY` to be configured.
+The dashboard's Images tab changes the company logo, homepage hero, and interior page banner with publicly accessible HTTPS image URLs or JPG, PNG and WebP uploads (up to 5 MB) from an admin's device. Uploads use the `site-images` public bucket in Supabase Storage, created automatically on the first upload; the configured Supabase key must have permission to manage Storage buckets and objects. The saved image URLs go into Render's `SITE_IMAGES_JSON` environment variable, which starts a deployment, so the active site changes after the deployment finishes. This requires `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `RENDER_API_KEY` to be configured.
 
 ## Use Render as the API for a Vercel frontend
 

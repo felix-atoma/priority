@@ -141,7 +141,8 @@ const typeDefs = /* GraphQL */ `
   input SiteSettingsInput { companyName: String!, location: String!, destination: String!, ghanaPhone: String!, uaePhone: String!, recruitmentFocus: String!, seoTitle: String!, seoDescription: String!, seoKeywords: String!, publicUrl: String!, logoImageUrl: String!, homeHeroImageUrl: String!, interiorHeroImageUrl: String! }
   type Query { jobs(search: String, location: String, category: String): [Job!]!, jobCategories: [String!]!, siteSettings: SiteSettings!, adminEnquiries: [Enquiry!]!, adminResume(id: ID!): ResumeDownload! }
   input SiteImagesInput { logoImageUrl: String!, homeHeroImageUrl: String!, interiorHeroImageUrl: String! }
-  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminRotateApiKey(newKey: String!): Boolean!, adminUpdateSiteImages(input: SiteImagesInput!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
+  input SiteImageUploadInput { filename: String!, contentType: String!, base64: String! }
+  type Mutation { submitEnquiry(input: EnquiryInput!): Enquiry!, submitCandidate(input: CandidateInput!): Enquiry!, adminLogin(key: String!): Boolean!, adminRotateApiKey(newKey: String!): Boolean!, adminUploadSiteImage(input: SiteImageUploadInput!): String!, adminUpdateSiteImages(input: SiteImagesInput!): Boolean!, adminSaveJob(id: ID, input: JobInput!): Job!, adminDeleteJob(id: ID!): Boolean!, adminUpdateEnquiry(id: ID!, status: String!): Enquiry!, adminUpdateSettings(input: SiteSettingsInput!): SiteSettings! }
 `
 
 async function updateRenderEnvironmentVariable(name: 'ADMIN_API_KEY' | 'SITE_IMAGES_JSON', value: string) {
@@ -188,6 +189,29 @@ const schema = createSchema({
       },
     },
     Mutation: {
+      adminUploadSiteImage: async (_: unknown, { input }: { input: { filename: string; contentType: string; base64: string } }, context: { request: Request }) => {
+        requireAdmin(context.request)
+        if (!supabaseUrl || !supabaseKey) throw new Error('Configure Supabase in the server environment to upload images.')
+        const types: Record<string, { extension: string; signature: (bytes: Buffer) => boolean }> = {
+          'image/jpeg': { extension: 'jpg', signature: bytes => bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[bytes.length - 2] === 0xff && bytes[bytes.length - 1] === 0xd9 },
+          'image/png': { extension: 'png', signature: bytes => bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) },
+          'image/webp': { extension: 'webp', signature: bytes => bytes.subarray(0, 4).toString() === 'RIFF' && bytes.subarray(8, 12).toString() === 'WEBP' },
+        }
+        const format = types[input.contentType]
+        if (!format) throw new Error('Choose a JPG, PNG or WebP image.')
+        const image = Buffer.from(input.base64, 'base64')
+        if (!image.length || image.length > 5 * 1024 * 1024) throw new Error('Images must be under 5 MB.')
+        if (!format.signature(image)) throw new Error('The image contents do not match the selected file type.')
+        const storageHeaders: Record<string, string> = { apikey: supabaseKey, 'Content-Type': 'application/json' }
+        if (supabaseServiceRoleKey && !supabaseSecretKey) storageHeaders.Authorization = `Bearer ${supabaseServiceRoleKey}`
+        const bucketUrl = `${supabaseUrl}/storage/v1/bucket/site-images`
+        const bucket = await fetch(bucketUrl, { method: 'POST', headers: storageHeaders, body: JSON.stringify({ id: 'site-images', name: 'site-images', public: true }), signal: AbortSignal.timeout(15_000) })
+        if (!bucket.ok && bucket.status !== 409) throw new Error(`Supabase could not prepare image storage (HTTP ${bucket.status}).`)
+        const objectPath = `${randomUUID()}.${format.extension}`
+        const upload = await fetch(`${supabaseUrl}/storage/v1/object/site-images/${objectPath}`, { method: 'POST', headers: { ...storageHeaders, 'Content-Type': input.contentType, 'x-upsert': 'false' }, body: image, signal: AbortSignal.timeout(30_000) })
+        if (!upload.ok) throw new Error(`Supabase could not save this image (HTTP ${upload.status}).`)
+        return `${supabaseUrl}/storage/v1/object/public/site-images/${objectPath}`
+      },
       submitEnquiry: async (_: unknown, { input }: { input: EnquiryInput }) => {
         const name = input.name.trim()
         const email = input.email.trim().toLowerCase()
