@@ -1,4 +1,5 @@
 @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Manrope:wght@500;700&display=swap');
+.request-spinner{position:fixed;z-index:9999;top:14px;right:16px;display:flex;align-items:center;gap:5px;padding:3px 13px 3px 5px;border:1px solid #dfe4e7;border-radius:999px;background:#fff;color:#17334c;box-shadow:0 5px 20px #102d4b20;font-size:12px;font-weight:700}.request-spinner-canvas{display:block;width:76px;height:44px}
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
